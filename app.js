@@ -17,12 +17,22 @@ const SETTINGS = {
   "title": "EFECTO MATERO",
   "subtitle": "Mates, termos, bombillas y accesorios para convertir cada ronda en un ritual. Elegí, armá tu pedido y confirmalo por WhatsApp.",
   "footer": "Los pedidos se confirman por WhatsApp. Coordinamos pago y entrega con vos.",
-  "green": "#12301f",
-  "gold": "#c9a24d",
-  "bg": "#fffdf8",
+  "green": "#26231f",
+  "gold": "#b8976a",
+  "bg": "#fffdf9",
   "logo": "",
   "logoHeader": 36,
-  "logoHero": 96
+  "logoHero": 96,
+  "navCats": ["Mates", "Termos", "Bombillas", "Combos"],
+  "instagram": "",
+  "promoOn": true,
+  "promos": [
+    "ENVÍOS GRATIS EN SGO CAPITAL Y BANDA (SECTORES SELECCIONADOS)",
+    "CON TU COMPRA DE 2 PRODUCTOS TENÉS UN 5% DE DESCUENTO"
+  ],
+  "tagline": "EL RITUAL DE CADA RONDA",
+  "heroBg": "",
+  "heroDim": 55
 };
 // ==SETTINGS-END==
 
@@ -80,7 +90,7 @@ function saveCart() {
 
 // Imagen de reemplazo si falta la foto
 function placeholder(name) {
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><rect width='400' height='400' fill='#efe6d2'/><circle cx='200' cy='200' r='120' fill='none' stroke='#c9a24d' stroke-width='3'/><path d='M130 180h140c0 56-28 98-70 98s-70-42-70-98z' fill='#12301f'/><path d='M225 170l50-80' stroke='#c9a24d' stroke-width='10' stroke-linecap='round'/></svg>`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'><rect width='400' height='400' fill='#efe6d2'/><circle cx='200' cy='200' r='120' fill='none' stroke='#b8976a' stroke-width='3'/><path d='M130 180h140c0 56-28 98-70 98s-70-42-70-98z' fill='#26231f'/><path d='M225 170l50-80' stroke='#b8976a' stroke-width='10' stroke-linecap='round'/></svg>`;
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg).replace(/'/g, "%27");
 }
 function imgTag(p, cls = "") {
@@ -90,7 +100,7 @@ function imgTag(p, cls = "") {
 /* ---------- Catálogo ---------- */
 function cardHTML(p) {
   return `<article class="card" data-id="${p.id}">
-    <div class="card-img">${imgTag(p)}${p.featured ? '<span class="tag">Destacado</span>' : ""}</div>
+    <div class="card-img">${imgTag(p)}${p.freeShip || p.featured ? `<div class="badges">${p.freeShip ? '<span class="tag free">ENVÍO GRATIS</span>' : ""}${p.featured ? '<span class="tag">Destacado</span>' : ""}</div>` : ""}</div>
     <div class="card-body">
       <h3><button type="button" class="card-open">${esc(p.name)}</button></h3>
       <p>${esc(p.desc)}</p>
@@ -186,6 +196,7 @@ function buildMessage(name, ship) {
   lines.push("");
   if (ship.mode === "envio") lines.push("ENTREGA: Con envío (costo a coordinar)", `Zona: ${ship.zone}`, `Dirección: ${ship.addr}`);
   else lines.push("ENTREGA: Retiro");
+  lines.push(`PAGO: ${ship.pay}`);
   lines.push("", `TOTAL DEL PEDIDO: ${money(totals().total)}`, "", "Quedo atento/a para coordinar pago y entrega. ¡Gracias!");
   return lines.join("\n");
 }
@@ -215,7 +226,13 @@ document.addEventListener("click", (e) => {
   else if (t.dataset.inc) change(Number(t.dataset.inc), 1);
   else if (t.dataset.dec) change(Number(t.dataset.dec), -1);
   else if (t.dataset.del) remove(Number(t.dataset.del));
-  else if (t.dataset.cat) { category = t.dataset.cat; renderChips(); renderCatalog(); }
+  else if (t.dataset.cat) { category = t.dataset.cat; renderChips(); renderNav(); renderCatalog(); }
+  else if (t.dataset.navcat) {
+    e.preventDefault();
+    category = t.dataset.navcat; query = ""; $("#search").value = "";
+    renderChips(); renderNav(); renderCatalog();
+    $("#catalogo").scrollIntoView({ behavior: "smooth" });
+  }
 });
 $("#openCart").addEventListener("click", openCart);
 $("#closeCart").addEventListener("click", closeCart);
@@ -253,7 +270,13 @@ function applyDraft() {
   if (Array.isArray(draft.products)) PRODUCTS.splice(0, PRODUCTS.length, ...draft.products);
   else PRODUCTS.forEach((p) => Object.assign(p, draft[p.id] || {})); // borrador de versiones anteriores
   if (Array.isArray(draft.categories) && draft.categories.length) CATEGORIES.splice(0, CATEGORIES.length, ...draft.categories);
-  if (draft.settings) Object.assign(SETTINGS, draft.settings);
+  if (draft.settings) {
+    const d = { ...draft.settings };
+    // Borradores con la paleta anterior (verde/dorado): se ignoran para usar la paleta nueva
+    const OLD = { green: "#12301f", gold: "#c9a24d", bg: "#fffdf8" };
+    Object.keys(OLD).forEach((k) => { if (String(d[k]).toLowerCase() === OLD[k]) delete d[k]; });
+    Object.assign(SETTINGS, d);
+  }
 }
 function refreshAll() {
   Object.keys(cart).forEach((id) => { if (!find(Number(id))) delete cart[id]; });
@@ -262,13 +285,14 @@ function refreshAll() {
   const feat = PRODUCTS.filter((p) => p.featured);
   $("#featuredGrid").innerHTML = feat.map(cardHTML).join("");
   $("#destacados").hidden = !feat.length;
-  renderChips(); renderCatalog(); renderCart();
+  renderChips(); renderNav(); renderCatalog(); renderCart();
 }
 function msg(t) { const m = $("#aMsg"); if (m) m.textContent = t; }
 
 let timer;
 function commit() {
   clearTimeout(timer);
+  renderNav();
   draft = { products: PRODUCTS.map((p) => ({ ...p })), categories: [...CATEGORIES], settings: { ...SETTINGS } };
   try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); }
   catch (e) { msg("No hay espacio para el borrador del navegador. Descargá app.js ahora."); }
@@ -299,7 +323,7 @@ function compress(file, max = 700, q = 0.72, alpha = false) {
   });
 }
 
-const COLOR_DEFAULTS = { green: "#12301f", gold: "#c9a24d", bg: "#fffdf8" };
+const COLOR_DEFAULTS = { green: "#26231f", gold: "#b8976a", bg: "#fffdf9" };
 
 // Mezcla dos colores hex (a = proporción del segundo)
 function mix(h, t, a) {
@@ -318,6 +342,15 @@ function applyLook() {
   setv("bg", ["--bg", "--beige", "--beige-2"], [S.bg, mix(S.bg, "#d8c9a0", 0.5), mix(S.bg, "#d8c9a0", 0.75)]);
   st.setProperty("--logo-h", (S.logoHeader || 36) + "px");
   st.setProperty("--logo-hero", (S.logoHero || 96) + "px");
+  renderPromo();
+  const hero = $(".hero"), bg = heroBgUrl(S.heroBg);
+  hero.classList.toggle("has-img", !!bg);
+  if (bg) hero.style.setProperty("--hero-img", `url("${bg}")`); else hero.style.removeProperty("--hero-img");
+  hero.style.setProperty("--hero-dim", String((S.heroDim == null ? 55 : S.heroDim) / 100));
+  const tg = $("#heroTag");
+  if (tg) { tg.textContent = S.tagline || ""; tg.hidden = !S.tagline; }
+  const ig = $("#igBtn");
+  if (ig) { const u = instagramUrl(S.instagram); ig.hidden = !u; if (u) ig.href = u; }
   $(".hero h1").textContent = S.title;
   $(".brand span").textContent = S.title;
   $(".lead").textContent = S.subtitle;
@@ -330,6 +363,56 @@ function applyLook() {
     if (S.logo) im.src = S.logo;
     svg.style.display = S.logo ? "none" : "";
   });
+}
+// Accesos directos del encabezado: solo categorías que existen (sin "Todos")
+function renderNav() {
+  const nav = $("#topNav");
+  SETTINGS.navCats = (SETTINGS.navCats || []).filter((c) => c !== "Todos" && CATEGORIES.includes(c));
+  if (!nav) return;
+  nav.innerHTML = SETTINGS.navCats.map((c) => `<a href="#catalogo" data-navcat="${esc(c)}"${c === category ? ' aria-current="true"' : ""}>${esc(c)}</a>`).join("");
+}
+// Acepta @usuario, usuario o un enlace de instagram.com; devuelve "" si no es válido
+function instagramUrl(v) {
+  v = (v || "").trim();
+  if (!v) return "";
+  if (/instagram\.com|instagr\.am/i.test(v)) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(v) ? v : "https://" + v);
+      if (/(^|\.)instagram\.com$/i.test(u.hostname) || u.hostname === "instagr.am") return u.href;
+    } catch (e) {}
+    return "";
+  }
+  const user = v.replace(/^@/, "");
+  return /^[\w.]{1,30}$/.test(user) ? "https://www.instagram.com/" + user + "/" : "";
+}
+// Barra de avisos: alterna los mensajes con un fundido suave
+let promoIdx = 0, promoTimer = null, promoPaused = false;
+const promoList = () => (SETTINGS.promoOn === false ? [] : (SETTINGS.promos || [])).filter(Boolean);
+function showPromo(i) {
+  const list = promoList(), txt = $("#promoText");
+  if (!list.length || !txt) return;
+  promoIdx = i % list.length;
+  txt.classList.add("out");
+  setTimeout(() => { txt.textContent = list[promoIdx] || ""; txt.classList.remove("out"); }, 240);
+}
+function renderPromo() {
+  const bar = $("#promo"), txt = $("#promoText");
+  if (!bar || !txt) return;
+  const list = promoList();
+  clearInterval(promoTimer);
+  bar.hidden = !list.length;
+  if (!list.length) return;
+  promoIdx = promoIdx % list.length;
+  txt.textContent = list[promoIdx];
+  bar.style.cursor = list.length > 1 ? "pointer" : "";
+  if (list.length > 1) promoTimer = setInterval(() => { if (!promoPaused) showPromo(promoIdx + 1); }, 5500);
+}
+// Imagen de fondo de la portada: data:image, URL https o ruta relativa (ej: img/portada.jpg)
+function heroBgUrl(v) {
+  v = (v || "").trim();
+  if (!v) return "";
+  if (!(/^data:image\//i.test(v) || /^https?:\/\//i.test(v) || /^[\w.\/-]+$/.test(v))) return "";
+  return v.replace(/["'()\\\s]/g, "");
 }
 function setSetting(k, v) { SETTINGS[k] = v; applyLook(); clearTimeout(timer); timer = setTimeout(commit, 400); }
 
@@ -352,6 +435,28 @@ function lookHTML() {
       <label class="a-file">Subir logo<input data-s="logo" type="file" accept="image/*" hidden></label>
       <button type="button" class="a-del" id="aLogoDel">Quitar logo</button>
     </div>
+  </details>
+  <details class="a-sec"><summary>Encabezado e Instagram</summary>
+    <p class="a-hint">Categorías con acceso directo en el encabezado:</p>
+    <div class="a-navs">${realCats().map((c) => `<label class="a-check"><input type="checkbox" data-nav="${esc(c)}"${(SETTINGS.navCats || []).includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("")}</div>
+    <label class="field"><span>Instagram (usuario o enlace)</span><input data-s="instagram" value="${esc(SETTINGS.instagram || "")}" placeholder="@efectomatero o instagram.com/efectomatero" maxlength="120"></label>
+    <p class="a-hint">Si lo dejás vacío, el botón de Instagram no se muestra.</p>
+  </details>
+  <details class="a-sec"><summary>Barra de avisos</summary>
+    <label class="a-check"><input type="checkbox" data-s="promoOn"${SETTINGS.promoOn === false ? "" : " checked"}> Mostrar la barra de avisos</label>
+    <label class="field"><span>Avisos (uno por línea, se van alternando)</span><textarea data-s="promos" rows="4" maxlength="500">${esc((SETTINGS.promos || []).join("\n"))}</textarea></label>
+    <p class="a-hint">Hasta 6 avisos. Tocando la barra se pasa al siguiente.</p>
+  </details>
+  <details class="a-sec"><summary>Portada (fondo y frase)</summary>
+    <label class="field"><span>Frase corta sobre el título</span><input data-s="tagline" value="${esc(SETTINGS.tagline || "")}" maxlength="60" placeholder="Ej: El ritual de cada ronda"></label>
+    <div class="a-logo">
+      <img id="aHeroPv" alt="Fondo actual"${SETTINGS.heroBg ? ` src="${esc(SETTINGS.heroBg)}"` : " hidden"}>
+      <label class="a-file">Subir imagen de fondo<input data-s="heroFile" type="file" accept="image/*" hidden></label>
+      <button type="button" class="a-del" id="aHeroDel">Quitar imagen</button>
+    </div>
+    <label class="field"><span>o ruta/URL de la imagen (ej: img/portada.jpg)</span><input data-s="heroBg" value="${esc(/^data:/i.test(SETTINGS.heroBg || "") ? "" : (SETTINGS.heroBg || ""))}" placeholder="img/portada.jpg" maxlength="300"></label>
+    <label class="a-range"><span>Oscurecido de la imagen: <b>${SETTINGS.heroDim == null ? 55 : SETTINGS.heroDim} %</b></span><input type="range" data-s="heroDim" data-unit="%" min="0" max="90" step="5" value="${SETTINGS.heroDim == null ? 55 : SETTINGS.heroDim}"></label>
+    <p class="a-hint">Sin imagen, la portada muestra un patrón matero sutil. Un oscurecido de 40 a 65 % suele leerse bien.</p>
   </details>`;
 }
 
@@ -370,6 +475,9 @@ function adminLogin() {
   };
 }
 
+const MAX_EXTRA = 8;
+const thumbsHTML = (p) => (p.imgs || []).map((src, i) => `<span class="a-th">${photoTag(src, "")}<button type="button" data-delimg="${i}" aria-label="Quitar foto extra ${i + 1}">✕</button></span>`).join("");
+
 function rowHTML(p) {
   const opts = realCats().map((c) => `<option value="${esc(c)}"${c === p.cat ? " selected" : ""}>${esc(c)}</option>`).join("");
   return `<div class="a-row" data-id="${p.id}">
@@ -383,11 +491,13 @@ function rowHTML(p) {
       <div class="a-meta">
         <select data-f="cat" aria-label="Categoría">${opts}</select>
         <label class="a-check"><input type="checkbox" data-f="featured"${p.featured ? " checked" : ""}> Destacado</label>
+        <label class="a-check"><input type="checkbox" data-f="freeShip"${p.freeShip ? " checked" : ""}> Envío gratis</label>
       </div>
       <div class="a-act">
         <label class="a-file">Cambiar foto<input data-f="img" type="file" accept="image/*" hidden></label>
         <button type="button" class="a-del" data-delp="${p.id}">Eliminar</button>
       </div>
+      <div class="a-gal"><div class="a-ths">${thumbsHTML(p)}</div><label class="a-file">+ Fotos extra<input data-f="imgs" type="file" accept="image/*" multiple hidden></label></div>
     </div>
   </div>`;
 }
@@ -418,7 +528,7 @@ function adminPanel(note) {
 function addProduct() {
   if (!realCats().length) return msg("Primero agregá una categoría.");
   const id = Math.max(0, ...PRODUCTS.map((p) => p.id)) + 1;
-  PRODUCTS.unshift({ id, name: "Nuevo producto", cat: realCats()[0], price: 0, featured: false, img: "img/nuevo-" + id + ".jpg", desc: "Descripción del producto.", info: "", video: "" });
+  PRODUCTS.unshift({ id, name: "Nuevo producto", cat: realCats()[0], price: 0, featured: false, freeShip: false, imgs: [], img: "img/nuevo-" + id + ".jpg", desc: "Descripción del producto.", info: "", video: "" });
   commit();
   adminPanel("Producto agregado al principio de la lista. Completá sus datos y subí una foto.");
   const n = dlg.querySelector('.a-list [data-f="name"]');
@@ -472,6 +582,17 @@ dlg.addEventListener("click", (e) => {
   if (t.hasAttribute("data-aclose")) dlg.close();
   else if (t.id === "aDl") downloadApp();
   else if (t.id === "aAdd") addProduct();
+  else if (t.id === "aHeroDel") {
+    SETTINGS.heroBg = ""; commit(); applyLook();
+    $("#aHeroPv").hidden = true;
+    const tx = dlg.querySelector('input[data-s="heroBg"]'); if (tx) tx.value = "";
+    msg("Imagen de portada quitada.");
+  }
+  else if (t.dataset.delimg !== undefined) {
+    const row = t.closest(".a-row"), p = find(Number(row.dataset.id));
+    p.imgs = (p.imgs || []).filter((_, i) => i !== Number(t.dataset.delimg));
+    commit(); row.querySelector(".a-ths").innerHTML = thumbsHTML(p); msg("Foto quitada.");
+  }
   else if (t.id === "aLogoDel") { SETTINGS.logo = ""; commit(); applyLook(); $("#aLogoPv").hidden = true; msg("Logo quitado."); }
   else if (t.id === "aColors") {
     Object.assign(SETTINGS, COLOR_DEFAULTS); commit(); applyLook();
@@ -497,9 +618,12 @@ dlg.addEventListener("submit", (e) => {
 });
 dlg.addEventListener("input", (e) => {
   const s = e.target.dataset.s;
-  if (s && s !== "logo") {
+  if (s === "promoOn") return setSetting(s, e.target.checked);
+  if (s === "promos") return setSetting(s, e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 6));
+  if (s && s !== "logo" && s !== "heroFile") {
     const r = e.target.type === "range";
-    if (r) e.target.parentElement.querySelector("b").textContent = e.target.value + " px";
+    if (r) e.target.parentElement.querySelector("b").textContent = e.target.value + " " + (e.target.dataset.unit || "px");
+    if (s === "instagram") msg(e.target.value.trim() && !instagramUrl(e.target.value) ? "Escribí un usuario (por ejemplo @efectomatero) o un enlace de instagram.com." : "");
     return setSetting(s, r ? Number(e.target.value) : e.target.value);
   }
   const f = e.target.dataset.f, row = e.target.closest(".a-row");
@@ -508,6 +632,23 @@ dlg.addEventListener("input", (e) => {
   setField(Number(row.dataset.id), f, f === "price" ? Math.max(0, Number(e.target.value) || 0) : e.target.value);
 });
 dlg.addEventListener("change", async (e) => {
+  if (e.target.dataset.nav) {
+    const c = e.target.dataset.nav, a = (SETTINGS.navCats || []).filter((x) => x !== c);
+    if (e.target.checked) a.push(c);
+    SETTINGS.navCats = CATEGORIES.filter((x) => a.includes(x));
+    commit();
+    return;
+  }
+  if (e.target.dataset.s === "heroFile" && e.target.files[0]) {
+    try {
+      const data = await compress(e.target.files[0], 1600, 0.68);
+      msg("Imagen de portada actualizada y comprimida.");
+      SETTINGS.heroBg = data; commit(); applyLook();
+      const pv = $("#aHeroPv"); pv.src = data; pv.hidden = false;
+      const tx = dlg.querySelector('input[data-s="heroBg"]'); if (tx) tx.value = "";
+    } catch (x) { msg("No se pudo leer esa imagen. Probá con otra (JPG o PNG)."); }
+    return;
+  }
   if (e.target.dataset.s === "logo" && e.target.files[0]) {
     try {
       SETTINGS.logo = await compress(e.target.files[0], 360, 0.85, true);
@@ -522,6 +663,20 @@ dlg.addEventListener("change", async (e) => {
   const id = Number(row.dataset.id);
   if (f === "cat") setField(id, "cat", e.target.value, true);
   else if (f === "featured") setField(id, "featured", e.target.checked, true);
+  else if (f === "freeShip") setField(id, "freeShip", e.target.checked, true);
+  else if (f === "imgs" && e.target.files.length) {
+    const p = find(id), files = [...e.target.files].slice(0, Math.max(0, MAX_EXTRA - (p.imgs || []).length));
+    if (!files.length) msg(`Máximo ${MAX_EXTRA} fotos extra por producto.`);
+    else {
+      try {
+        const added = await Promise.all(files.map((file) => compress(file, 640, 0.7)));
+        msg(`${added.length} foto${added.length > 1 ? "s" : ""} extra agregada${added.length > 1 ? "s" : ""}.`);
+        setField(id, "imgs", [...(p.imgs || []), ...added], true);
+        row.querySelector(".a-ths").innerHTML = thumbsHTML(find(id));
+      } catch (x) { msg("No se pudo leer alguna imagen. Probá con otras (JPG o PNG)."); }
+    }
+    e.target.value = "";
+  }
   else if (f === "img" && e.target.files[0]) {
     try {
       const data = await compress(e.target.files[0]);
@@ -531,7 +686,18 @@ dlg.addEventListener("change", async (e) => {
     } catch (x) { msg("No se pudo leer esa imagen. Probá con otra (JPG o PNG)."); }
   }
 });
-$("#adminOpen").addEventListener("click", adminLogin);
+// Acceso oculto al panel: Ctrl+Shift+A, Alt+Shift+A o #admin en la URL
+function openAdmin() { if (!dlg.open) adminLogin(); }
+document.addEventListener("keydown", (e) => {
+  if (e.shiftKey && (e.ctrlKey || e.altKey) && e.code === "KeyA") { e.preventDefault(); openAdmin(); }
+});
+function checkAdminHash() {
+  if (location.hash.toLowerCase() !== "#admin") return;
+  history.replaceState(null, "", location.pathname + location.search); // deja la URL limpia
+  openAdmin();
+}
+window.addEventListener("hashchange", checkAdminHash);
+checkAdminHash();
 
 applyDraft();
 applyLook();
@@ -546,6 +712,11 @@ pdlg.className = "pdetail";
 document.body.appendChild(pdlg);
 
 // Reconoce enlaces de YouTube (watch, youtu.be, Shorts, embed) o URLs de video directas
+// Fotos del producto: la principal (la de la tarjeta) + las extra
+const photosOf = (p) => [p.img, ...(p.imgs || [])].filter(Boolean);
+function photoTag(src, alt) {
+  return `<img src="${esc(src || placeholder())}" alt="${esc(alt || "")}" loading="lazy" onerror="this.onerror=null;this.src='${placeholder()}'">`;
+}
 function videoInfo(u) {
   u = (u || "").trim();
   if (!/^https?:\/\//i.test(u)) return null;
@@ -559,30 +730,34 @@ function videoHTML(url) {
   return `<video src="${esc(v.file)}" controls autoplay playsinline preload="metadata"></video>`;
 }
 // Alterna entre foto y video (el video se crea al elegirlo y se detiene al volver a la foto)
-function setMedia(mode) {
-  const box = pdlg.querySelector(".pd-img"), vd = box.querySelector(".pd-video");
-  if (!vd) return;
-  const vid = mode === "video";
-  vd.innerHTML = vid ? videoHTML((find(Number(pdlg.dataset.id)) || {}).video) : "";
-  box.querySelector(".pd-photo").hidden = vid;
-  vd.hidden = !vid;
-  box.querySelectorAll("[data-pmedia]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.pmedia === mode)));
+function setMedia(key) {
+  const box = pdlg.querySelector(".pd-img"), p = find(Number(pdlg.dataset.id));
+  if (!box || !p) return;
+  const vd = box.querySelector(".pd-video"), ph = box.querySelector(".pd-photo"), vid = key === "video";
+  if (vd) { vd.innerHTML = vid ? videoHTML(p.video) : ""; vd.hidden = !vid; }
+  ph.hidden = vid;
+  if (!vid) ph.innerHTML = photoTag(photosOf(p)[Number(key)] || "", p.name);
+  box.querySelectorAll("[data-pmedia]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.pmedia === String(key))));
 }
 
 function openDetail(id) {
   const p = find(id);
   if (!p) return;
+  const photos = photosOf(p), hasVid = !!videoInfo(p.video);
+  const thumbs = photos.length + (hasVid ? 1 : 0) > 1
+    ? `<div class="pd-thumbs" role="group" aria-label="Fotos y video">${photos.map((src, i) => `<button type="button" data-pmedia="${i}" aria-pressed="${i === 0}" aria-label="Foto ${i + 1}">${photoTag(src, "")}</button>`).join("")}${hasVid ? '<button type="button" class="pd-vthumb" data-pmedia="video" aria-pressed="false" aria-label="Ver video">▶</button>' : ""}</div>`
+    : "";
   pdlg.innerHTML = `<button class="pd-close" data-pclose aria-label="Cerrar detalle">✕</button>
     <div class="pd-img">
-      <div class="pd-photo">${imgTag(p)}</div>
-      ${videoInfo(p.video) ? `<div class="pd-video" hidden></div>
-      <div class="pd-tabs" role="group" aria-label="Ver foto o video">
-        <button type="button" data-pmedia="foto" aria-pressed="true">Foto</button>
-        <button type="button" data-pmedia="video" aria-pressed="false">Video</button>
-      </div>` : ""}
+      <div class="pd-stage">
+        <div class="pd-photo">${photoTag(photos[0] || "", p.name)}</div>
+        ${hasVid ? '<div class="pd-video" hidden></div>' : ""}
+      </div>
+      ${thumbs}
     </div>
     <div class="pd-body">
       <span class="pd-cat">${esc(p.cat)}</span>
+      ${p.freeShip ? '<span class="tag free pd-free">ENVÍO GRATIS</span>' : ""}
       <h2>${esc(p.name)}</h2>
       <div class="price">${money(p.price)}</div>
       <p>${esc(p.desc)}</p>
@@ -605,7 +780,8 @@ const SHIP_KEY = "efecto-matero-ship-v1";
 const shipState = () => ({
   mode: document.querySelector('input[name="ship"]:checked').value,
   zone: $("#shipZone").value,
-  addr: $("#shipAddr").value.trim()
+  addr: $("#shipAddr").value.trim(),
+  pay: (document.querySelector('input[name="pay"]:checked') || {}).value || "Efectivo"
 });
 function syncShip() {
   const sh = shipState();
@@ -619,6 +795,8 @@ try {
     document.querySelector(`input[name="ship"][value="${sh.mode === "envio" ? "envio" : "retiro"}"]`).checked = true;
     $("#shipZone").value = sh.zone === "Banda" ? "Banda" : "Capital";
     $("#shipAddr").value = sh.addr || "";
+    const pr = document.querySelector(`input[name="pay"][value="${sh.pay === "Transferencia" ? "Transferencia" : "Efectivo"}"]`);
+    if (pr) pr.checked = true;
   }
 } catch (e) {}
 syncShip();
@@ -657,4 +835,15 @@ syncShip();
   } catch (e) {
     document.querySelectorAll(".rv-pre").forEach((el) => el.classList.remove("rv-pre"));
   }
+})();
+
+/* Barra de avisos: pausa con el mouse y avance al tocar */
+(function () {
+  const bar = $("#promo");
+  if (!bar) return;
+  if (window.matchMedia("(hover: hover)").matches) {
+    bar.addEventListener("mouseenter", () => { promoPaused = true; });
+    bar.addEventListener("mouseleave", () => { promoPaused = false; });
+  }
+  bar.addEventListener("click", () => { if (promoList().length > 1) showPromo(promoIdx + 1); });
 })();
